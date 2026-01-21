@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Explorer</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; color: #333; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        h1 { text-align: center; margin-bottom: 20px; color: #2c3e50; }
+
+        /* Drop Zone */
+        .drop-zone { border: 3px dashed #3498db; border-radius: 12px; padding: 60px; text-align: center; background: #fff; margin-bottom: 20px; transition: all 0.3s; cursor: pointer; }
+        .drop-zone:hover, .drop-zone.dragover { border-color: #2980b9; background: #ebf5fb; }
+        .drop-zone p { font-size: 18px; color: #7f8c8d; margin-bottom: 10px; }
+        .drop-zone small { color: #95a5a6; }
+        .drop-zone input { display: none; }
+
+        /* Tabs */
+        .tabs { display: flex; gap: 5px; margin-bottom: 0; background: #fff; padding: 10px 10px 0; border-radius: 8px 8px 0 0; }
+        .tab { padding: 12px 24px; border: none; background: #ecf0f1; cursor: pointer; border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 500; transition: all 0.2s; }
+        .tab:hover { background: #d5dbdb; }
+        .tab.active { background: #3498db; color: white; }
+
+        /* Panels */
+        .panel { display: none; background: #fff; padding: 20px; border-radius: 0 0 8px 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .panel.active { display: block; }
+
+        /* Data Table */
+        .table-controls { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; align-items: center; }
+        .table-controls input, .table-controls select { padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+        .table-controls input[type="text"] { flex: 1; min-width: 200px; }
+        .table-wrapper { overflow-x: auto; max-height: 500px; overflow-y: auto; border: 1px solid #e0e0e0; border-radius: 6px; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #eee; }
+        th { background: #f8f9fa; position: sticky; top: 0; cursor: pointer; user-select: none; font-weight: 600; }
+        th:hover { background: #e9ecef; }
+        th.sorted-asc::after { content: ' ▲'; color: #3498db; }
+        th.sorted-desc::after { content: ' ▼'; color: #3498db; }
+        tr:hover { background: #f8f9fa; }
+        .row-count { color: #7f8c8d; font-size: 13px; margin-top: 10px; }
+
+        /* Statistics */
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; }
+        .stat-card { background: #f8f9fa; border-radius: 8px; padding: 15px; }
+        .stat-card h3 { color: #2c3e50; margin-bottom: 10px; font-size: 16px; border-bottom: 2px solid #3498db; padding-bottom: 5px; }
+        .stat-row { display: flex; justify-content: space-between; padding: 5px 0; font-size: 14px; }
+        .stat-row span:first-child { color: #7f8c8d; }
+        .stat-row span:last-child { font-weight: 500; }
+
+        /* Filter Panel */
+        .filter-section { background: #f8f9fa; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        .filter-section h3 { margin-bottom: 15px; font-size: 16px; color: #2c3e50; }
+        .filter-row { display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+        .filter-row select, .filter-row input { padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+        .filter-row select { min-width: 150px; }
+        .filter-row input { min-width: 150px; flex: 1; }
+        .btn { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; transition: all 0.2s; }
+        .btn-primary { background: #3498db; color: white; }
+        .btn-primary:hover { background: #2980b9; }
+        .btn-secondary { background: #ecf0f1; color: #333; }
+        .btn-secondary:hover { background: #d5dbdb; }
+        .btn-danger { background: #e74c3c; color: white; }
+        .btn-danger:hover { background: #c0392b; }
+        .btn-success { background: #27ae60; color: white; }
+        .btn-success:hover { background: #219a52; }
+
+        /* Visualization */
+        .viz-controls { display: flex; gap: 15px; margin-bottom: 20px; flex-wrap: wrap; align-items: flex-end; }
+        .viz-control { display: flex; flex-direction: column; gap: 5px; }
+        .viz-control label { font-size: 13px; color: #7f8c8d; font-weight: 500; }
+        .viz-control select { padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; min-width: 150px; }
+        #chart { width: 100%; height: 500px; }
+
+        /* Export */
+        .export-section { display: flex; gap: 10px; flex-wrap: wrap; }
+
+        /* Hidden */
+        .hidden { display: none !important; }
+
+        /* Info text */
+        .info-text { color: #7f8c8d; font-size: 14px; text-align: center; padding: 40px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Data Explorer</h1>
+
+        <div class="drop-zone" id="dropZone">
+            <p>Drop CSV or JSON file here</p>
+            <small>or click to browse</small>
+            <input type="file" id="fileInput" accept=".csv,.json">
+        </div>
+
+        <div id="mainContent" class="hidden">
+            <div class="tabs">
+                <button class="tab active" data-tab="view">View Data</button>
+                <button class="tab" data-tab="filter">Filter & Subset</button>
+                <button class="tab" data-tab="stats">Statistics</button>
+                <button class="tab" data-tab="viz">Visualize</button>
+                <button class="tab" data-tab="export">Export</button>
+            </div>
+
+            <!-- View Panel -->
+            <div class="panel active" id="view">
+                <div class="table-controls">
+                    <input type="text" id="searchInput" placeholder="Search all columns...">
+                    <select id="rowsPerPage">
+                        <option value="25">25 rows</option>
+                        <option value="50">50 rows</option>
+                        <option value="100" selected>100 rows</option>
+                        <option value="500">500 rows</option>
+                        <option value="all">All rows</option>
+                    </select>
+                </div>
+                <div class="table-wrapper">
+                    <table id="dataTable">
+                        <thead id="tableHead"></thead>
+                        <tbody id="tableBody"></tbody>
+                    </table>
+                </div>
+                <p class="row-count" id="rowCount"></p>
+            </div>
+
+            <!-- Filter Panel -->
+            <div class="panel" id="filter">
+                <div class="filter-section">
+                    <h3>Add Filters</h3>
+                    <div id="filterRows"></div>
+                    <button class="btn btn-secondary" id="addFilter">+ Add Filter</button>
+                </div>
+                <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+                    <button class="btn btn-primary" id="applyFilters">Apply Filters</button>
+                    <button class="btn btn-secondary" id="clearFilters">Clear All</button>
+                    <button class="btn btn-success" id="createSubset">Create Subset from Filtered</button>
+                </div>
+                <p class="row-count" id="filterCount"></p>
+            </div>
+
+            <!-- Stats Panel -->
+            <div class="panel" id="stats">
+                <div class="stats-grid" id="statsGrid"></div>
+            </div>
+
+            <!-- Visualization Panel -->
+            <div class="panel" id="viz">
+                <div class="viz-controls">
+                    <div class="viz-control">
+                        <label>Chart Type</label>
+                        <select id="chartType">
+                            <option value="bar">Bar Chart</option>
+                            <option value="line">Line Chart</option>
+                            <option value="scatter">Scatter Plot</option>
+                            <option value="histogram">Histogram</option>
+                            <option value="box">Box Plot</option>
+                            <option value="pie">Pie Chart</option>
+                        </select>
+                    </div>
+                    <div class="viz-control">
+                        <label>X Axis</label>
+                        <select id="xAxis"></select>
+                    </div>
+                    <div class="viz-control">
+                        <label>Y Axis</label>
+                        <select id="yAxis"></select>
+                    </div>
+                    <div class="viz-control" id="colorByControl">
+                        <label>Color By (optional)</label>
+                        <select id="colorBy"><option value="">None</option></select>
+                    </div>
+                    <button class="btn btn-primary" id="drawChart">Draw Chart</button>
+                </div>
+                <div id="chart"></div>
+            </div>
+
+            <!-- Export Panel -->
+            <div class="panel" id="export">
+                <h3 style="margin-bottom: 15px;">Export Data</h3>
+                <p style="margin-bottom: 15px; color: #7f8c8d;">Export the current dataset (with any applied filters)</p>
+                <div class="export-section">
+                    <button class="btn btn-primary" id="exportCSV">Export as CSV</button>
+                    <button class="btn btn-primary" id="exportJSON">Export as JSON</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global state
+        let originalData = [];
+        let filteredData = [];
+        let columns = [];
+        let sortColumn = null;
+        let sortDirection = 'asc';
+
+        // DOM Elements
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const mainContent = document.getElementById('mainContent');
+
+        // File handling
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            const file = e.dataTransfer.files[0];
+            if (file) handleFile(file);
+        });
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files[0]) handleFile(e.target.files[0]);
+        });
+
+        function handleFile(file) {
+            const ext = file.name.split('.').pop().toLowerCase();
+            const reader = new FileReader();
+
+            reader.onload = (e) => {
+                try {
+                    if (ext === 'csv') {
+                        const result = Papa.parse(e.target.result, { header: true, skipEmptyLines: true, dynamicTyping: true });
+                        loadData(result.data);
+                    } else if (ext === 'json') {
+                        let json = JSON.parse(e.target.result);
+                        if (!Array.isArray(json)) json = [json];
+                        loadData(json);
+                    }
+                } catch (err) {
+                    alert('Error parsing file: ' + err.message);
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function loadData(data) {
+            if (!data || data.length === 0) {
+                alert('No data found in file');
+                return;
+            }
+            originalData = data;
+            filteredData = [...data];
+            columns = Object.keys(data[0]);
+
+            mainContent.classList.remove('hidden');
+            dropZone.innerHTML = `<p>Loaded ${data.length} rows, ${columns.length} columns</p><small>Drop another file to replace</small><input type="file" id="fileInput" accept=".csv,.json">`;
+            document.getElementById('fileInput').addEventListener('change', (e) => {
+                if (e.target.files[0]) handleFile(e.target.files[0]);
+            });
+
+            populateAxisSelectors();
+            renderTable();
+            renderStats();
+            addFilterRow();
+        }
+
+        // Tabs
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+                tab.classList.add('active');
+                document.getElementById(tab.dataset.tab).classList.add('active');
+            });
+        });
+
+        // Table rendering
+        function renderTable() {
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            const limit = document.getElementById('rowsPerPage').value;
+
+            let data = filteredData;
+            if (search) {
+                data = data.filter(row =>
+                    columns.some(col => String(row[col]).toLowerCase().includes(search))
+                );
+            }
+
+            if (sortColumn) {
+                data = [...data].sort((a, b) => {
+                    let aVal = a[sortColumn], bVal = b[sortColumn];
+                    if (aVal === null || aVal === undefined) return 1;
+                    if (bVal === null || bVal === undefined) return -1;
+                    if (typeof aVal === 'number' && typeof bVal === 'number') {
+                        return sortDirection === 'asc' ? aVal - bVal : bVal - aVal;
+                    }
+                    return sortDirection === 'asc'
+                        ? String(aVal).localeCompare(String(bVal))
+                        : String(bVal).localeCompare(String(aVal));
+                });
+            }
+
+            const displayData = limit === 'all' ? data : data.slice(0, parseInt(limit));
+
+            // Header
+            document.getElementById('tableHead').innerHTML = '<tr>' + columns.map(col => {
+                let cls = '';
+                if (sortColumn === col) cls = sortDirection === 'asc' ? 'sorted-asc' : 'sorted-desc';
+                return `<th class="${cls}" data-col="${col}">${col}</th>`;
+            }).join('') + '</tr>';
+
+            // Body
+            document.getElementById('tableBody').innerHTML = displayData.map(row =>
+                '<tr>' + columns.map(col => `<td>${row[col] ?? ''}</td>`).join('') + '</tr>'
+            ).join('');
+
+            document.getElementById('rowCount').textContent =
+                `Showing ${displayData.length} of ${data.length} rows` +
+                (data.length !== filteredData.length ? ` (${filteredData.length} after filters)` : '');
+
+            // Sort handlers
+            document.querySelectorAll('#tableHead th').forEach(th => {
+                th.addEventListener('click', () => {
+                    const col = th.dataset.col;
+                    if (sortColumn === col) {
+                        sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+                    } else {
+                        sortColumn = col;
+                        sortDirection = 'asc';
+                    }
+                    renderTable();
+                });
+            });
+        }
+
+        document.getElementById('searchInput').addEventListener('input', renderTable);
+        document.getElementById('rowsPerPage').addEventListener('change', renderTable);
+
+        // Statistics
+        function renderStats() {
+            const grid = document.getElementById('statsGrid');
+            grid.innerHTML = '';
+
+            columns.forEach(col => {
+                const values = filteredData.map(r => r[col]).filter(v => v !== null && v !== undefined && v !== '');
+                const numericValues = values.filter(v => typeof v === 'number' && !isNaN(v));
+
+                let html = `<div class="stat-card"><h3>${col}</h3>`;
+                html += `<div class="stat-row"><span>Count</span><span>${values.length}</span></div>`;
+                html += `<div class="stat-row"><span>Missing</span><span>${filteredData.length - values.length}</span></div>`;
+
+                if (numericValues.length > 0) {
+                    const sorted = [...numericValues].sort((a, b) => a - b);
+                    const sum = numericValues.reduce((a, b) => a + b, 0);
+                    const mean = sum / numericValues.length;
+                    const median = sorted.length % 2 === 0
+                        ? (sorted[sorted.length/2 - 1] + sorted[sorted.length/2]) / 2
+                        : sorted[Math.floor(sorted.length/2)];
+                    const variance = numericValues.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / numericValues.length;
+                    const std = Math.sqrt(variance);
+                    const min = sorted[0];
+                    const max = sorted[sorted.length - 1];
+                    const q1 = sorted[Math.floor(sorted.length * 0.25)];
+                    const q3 = sorted[Math.floor(sorted.length * 0.75)];
+
+                    html += `<div class="stat-row"><span>Mean</span><span>${mean.toFixed(2)}</span></div>`;
+                    html += `<div class="stat-row"><span>Median</span><span>${median.toFixed(2)}</span></div>`;
+                    html += `<div class="stat-row"><span>Std Dev</span><span>${std.toFixed(2)}</span></div>`;
+                    html += `<div class="stat-row"><span>Min</span><span>${min}</span></div>`;
+                    html += `<div class="stat-row"><span>Max</span><span>${max}</span></div>`;
+                    html += `<div class="stat-row"><span>Q1 (25%)</span><span>${q1}</span></div>`;
+                    html += `<div class="stat-row"><span>Q3 (75%)</span><span>${q3}</span></div>`;
+                    html += `<div class="stat-row"><span>Sum</span><span>${sum.toFixed(2)}</span></div>`;
+                } else {
+                    // Categorical stats
+                    const uniqueValues = [...new Set(values)];
+                    html += `<div class="stat-row"><span>Unique</span><span>${uniqueValues.length}</span></div>`;
+                    if (uniqueValues.length <= 10) {
+                        const counts = {};
+                        values.forEach(v => counts[v] = (counts[v] || 0) + 1);
+                        const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+                        html += `<div class="stat-row"><span>Top value</span><span>${sorted[0][0]} (${sorted[0][1]})</span></div>`;
+                    }
+                }
+
+                html += '</div>';
+                grid.innerHTML += html;
+            });
+        }
+
+        // Filters
+        function addFilterRow() {
+            const container = document.getElementById('filterRows');
+            const row = document.createElement('div');
+            row.className = 'filter-row';
+            row.innerHTML = `
+                <select class="filter-col">${columns.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
+                <select class="filter-op">
+                    <option value="eq">equals</option>
+                    <option value="neq">not equals</option>
+                    <option value="contains">contains</option>
+                    <option value="gt">greater than</option>
+                    <option value="gte">greater or equal</option>
+                    <option value="lt">less than</option>
+                    <option value="lte">less or equal</option>
+                    <option value="empty">is empty</option>
+                    <option value="notempty">is not empty</option>
+                </select>
+                <input type="text" class="filter-val" placeholder="Value">
+                <button class="btn btn-danger remove-filter">×</button>
+            `;
+            container.appendChild(row);
+
+            row.querySelector('.remove-filter').addEventListener('click', () => {
+                row.remove();
+            });
+        }
+
+        document.getElementById('addFilter').addEventListener('click', addFilterRow);
+
+        document.getElementById('applyFilters').addEventListener('click', () => {
+            const filterRows = document.querySelectorAll('.filter-row');
+            filteredData = [...originalData];
+
+            filterRows.forEach(row => {
+                const col = row.querySelector('.filter-col').value;
+                const op = row.querySelector('.filter-op').value;
+                const val = row.querySelector('.filter-val').value;
+
+                filteredData = filteredData.filter(r => {
+                    const cellVal = r[col];
+                    const numVal = parseFloat(val);
+                    const cellNum = typeof cellVal === 'number' ? cellVal : parseFloat(cellVal);
+
+                    switch(op) {
+                        case 'eq': return String(cellVal) === val;
+                        case 'neq': return String(cellVal) !== val;
+                        case 'contains': return String(cellVal).toLowerCase().includes(val.toLowerCase());
+                        case 'gt': return cellNum > numVal;
+                        case 'gte': return cellNum >= numVal;
+                        case 'lt': return cellNum < numVal;
+                        case 'lte': return cellNum <= numVal;
+                        case 'empty': return cellVal === null || cellVal === undefined || cellVal === '';
+                        case 'notempty': return cellVal !== null && cellVal !== undefined && cellVal !== '';
+                        default: return true;
+                    }
+                });
+            });
+
+            document.getElementById('filterCount').textContent = `Filtered: ${filteredData.length} of ${originalData.length} rows`;
+            renderTable();
+            renderStats();
+        });
+
+        document.getElementById('clearFilters').addEventListener('click', () => {
+            document.getElementById('filterRows').innerHTML = '';
+            filteredData = [...originalData];
+            document.getElementById('filterCount').textContent = '';
+            addFilterRow();
+            renderTable();
+            renderStats();
+        });
+
+        document.getElementById('createSubset').addEventListener('click', () => {
+            if (filteredData.length === 0) {
+                alert('No data in current filter');
+                return;
+            }
+            originalData = [...filteredData];
+            document.getElementById('filterRows').innerHTML = '';
+            addFilterRow();
+            document.getElementById('filterCount').textContent = `Subset created: ${originalData.length} rows`;
+            renderTable();
+            renderStats();
+        });
+
+        // Visualization
+        function populateAxisSelectors() {
+            const selectors = ['xAxis', 'yAxis', 'colorBy'];
+            selectors.forEach(id => {
+                const sel = document.getElementById(id);
+                const currentVal = sel.value;
+                sel.innerHTML = id === 'colorBy' ? '<option value="">None</option>' : '';
+                columns.forEach(col => {
+                    sel.innerHTML += `<option value="${col}">${col}</option>`;
+                });
+                if (currentVal && columns.includes(currentVal)) sel.value = currentVal;
+            });
+        }
+
+        document.getElementById('drawChart').addEventListener('click', () => {
+            const chartType = document.getElementById('chartType').value;
+            const xCol = document.getElementById('xAxis').value;
+            const yCol = document.getElementById('yAxis').value;
+            const colorCol = document.getElementById('colorBy').value;
+
+            if (!xCol) {
+                alert('Please select X axis');
+                return;
+            }
+
+            const xData = filteredData.map(r => r[xCol]);
+            const yData = yCol ? filteredData.map(r => r[yCol]) : null;
+            const colorData = colorCol ? filteredData.map(r => r[colorCol]) : null;
+
+            let traces = [];
+            let layout = {
+                title: `${chartType.charAt(0).toUpperCase() + chartType.slice(1)} Chart`,
+                xaxis: { title: xCol },
+                yaxis: { title: yCol || 'Count' }
+            };
+
+            if (chartType === 'histogram') {
+                traces = [{ x: xData, type: 'histogram', marker: { color: '#3498db' } }];
+                layout.yaxis.title = 'Frequency';
+            } else if (chartType === 'box') {
+                if (colorCol) {
+                    const groups = [...new Set(colorData)];
+                    traces = groups.map(g => ({
+                        y: filteredData.filter(r => r[colorCol] === g).map(r => r[xCol]),
+                        type: 'box',
+                        name: g
+                    }));
+                } else {
+                    traces = [{ y: xData, type: 'box', name: xCol, marker: { color: '#3498db' } }];
+                }
+            } else if (chartType === 'pie') {
+                const counts = {};
+                xData.forEach(v => counts[v] = (counts[v] || 0) + 1);
+                traces = [{
+                    labels: Object.keys(counts),
+                    values: Object.values(counts),
+                    type: 'pie'
+                }];
+                layout = { title: `Distribution of ${xCol}` };
+            } else if (chartType === 'bar') {
+                if (yCol) {
+                    // If y is provided, use x as categories and y as values
+                    traces = [{ x: xData, y: yData, type: 'bar', marker: { color: '#3498db' } }];
+                } else {
+                    // Count occurrences
+                    const counts = {};
+                    xData.forEach(v => counts[v] = (counts[v] || 0) + 1);
+                    traces = [{
+                        x: Object.keys(counts),
+                        y: Object.values(counts),
+                        type: 'bar',
+                        marker: { color: '#3498db' }
+                    }];
+                }
+            } else if (chartType === 'scatter' || chartType === 'line') {
+                if (!yCol) {
+                    alert('Please select Y axis for scatter/line chart');
+                    return;
+                }
+                if (colorCol) {
+                    const groups = [...new Set(colorData)];
+                    traces = groups.map(g => {
+                        const indices = filteredData.map((r, i) => r[colorCol] === g ? i : -1).filter(i => i >= 0);
+                        return {
+                            x: indices.map(i => xData[i]),
+                            y: indices.map(i => yData[i]),
+                            mode: chartType === 'scatter' ? 'markers' : 'lines+markers',
+                            type: 'scatter',
+                            name: g
+                        };
+                    });
+                } else {
+                    traces = [{
+                        x: xData,
+                        y: yData,
+                        mode: chartType === 'scatter' ? 'markers' : 'lines+markers',
+                        type: 'scatter',
+                        marker: { color: '#3498db' }
+                    }];
+                }
+            }
+
+            Plotly.newPlot('chart', traces, layout, { responsive: true });
+        });
+
+        // Export
+        document.getElementById('exportCSV').addEventListener('click', () => {
+            const csv = Papa.unparse(filteredData);
+            download(csv, 'data_export.csv', 'text/csv');
+        });
+
+        document.getElementById('exportJSON').addEventListener('click', () => {
+            const json = JSON.stringify(filteredData, null, 2);
+            download(json, 'data_export.json', 'application/json');
+        });
+
+        function download(content, filename, type) {
+            const blob = new Blob([content], { type });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>
