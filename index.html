@@ -223,30 +223,68 @@
                 try {
                     if (ext === 'csv') {
                         const result = Papa.parse(e.target.result, { header: true, skipEmptyLines: true, dynamicTyping: true });
-                        loadData(result.data);
+                        if (result.errors && result.errors.length > 0) {
+                            console.warn('CSV parsing warnings:', result.errors);
+                        }
+                        loadData(result.data, file.name);
                     } else if (ext === 'json') {
                         let json = JSON.parse(e.target.result);
-                        if (!Array.isArray(json)) json = [json];
-                        loadData(json);
+                        // Handle nested JSON: look for arrays in common wrapper keys
+                        if (!Array.isArray(json)) {
+                            const arrayKeys = ['data', 'results', 'records', 'items', 'rows', 'values'];
+                            for (const key of arrayKeys) {
+                                if (json[key] && Array.isArray(json[key])) {
+                                    json = json[key];
+                                    break;
+                                }
+                            }
+                            // If still not an array, check for any array property
+                            if (!Array.isArray(json)) {
+                                const arrProp = Object.values(json).find(v => Array.isArray(v));
+                                if (arrProp) {
+                                    json = arrProp;
+                                } else {
+                                    json = [json]; // Wrap single object
+                                }
+                            }
+                        }
+                        loadData(json, file.name);
+                    } else {
+                        alert('Unsupported file type. Please use CSV or JSON.');
                     }
                 } catch (err) {
                     alert('Error parsing file: ' + err.message);
+                    console.error('Parse error:', err);
                 }
             };
+            reader.onerror = () => alert('Error reading file');
             reader.readAsText(file);
         }
 
-        function loadData(data) {
+        function loadData(data, filename) {
+            // Filter out empty/null rows and rows without properties
+            data = data.filter(row => row && typeof row === 'object' && Object.keys(row).length > 0);
+
             if (!data || data.length === 0) {
-                alert('No data found in file');
+                alert('No valid data found in file. Make sure it contains records with properties.');
                 return;
             }
+
+            // Get all unique columns across all rows (in case rows have different keys)
+            const colSet = new Set();
+            data.forEach(row => Object.keys(row).forEach(k => colSet.add(k)));
+            columns = Array.from(colSet);
+
+            if (columns.length === 0) {
+                alert('No columns found in data');
+                return;
+            }
+
             originalData = data;
             filteredData = [...data];
-            columns = Object.keys(data[0]);
 
             mainContent.classList.remove('hidden');
-            dropZone.innerHTML = `<p>Loaded ${data.length} rows, ${columns.length} columns</p><small>Drop another file to replace</small><input type="file" id="fileInput" accept=".csv,.json">`;
+            dropZone.innerHTML = `<p>Loaded ${filename || 'file'}: ${data.length} rows, ${columns.length} columns</p><small>Drop another file to replace</small><input type="file" id="fileInput" accept=".csv,.json">`;
             document.getElementById('fileInput').addEventListener('change', (e) => {
                 if (e.target.files[0]) handleFile(e.target.files[0]);
             });
